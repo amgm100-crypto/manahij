@@ -142,6 +142,48 @@ canvas#confetti{position:fixed;inset:0;pointer-events:none;z-index:50}
 .modal{position:fixed;inset:0;background:rgba(13,43,46,.5);display:none;align-items:center;justify-content:center;z-index:70}
 .modal.show{display:flex}
 .modal .box{background:#fff;border-radius:18px;padding:26px;max-width:420px;text-align:center}
+/* presenter sheet */
+.sheet-bar{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.sheet-wrap{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;overflow-x:auto}
+.sheet{color:#111}
+.sh-head{display:grid;grid-template-columns:120px 1fr 160px;align-items:center;gap:12px;border-bottom:3px solid var(--teal);padding-bottom:10px}
+.sh-head img{max-height:64px;max-width:100%;object-fit:contain}
+.sh-head img:last-child{justify-self:end}
+.sh-t{text-align:center;display:flex;flex-direction:column;gap:2px}
+.sh-t b{font-family:"Changa";font-size:22px;color:var(--teal)}
+.sh-t span{color:var(--muted);font-size:14px}
+.sh-meta{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 8px;font-size:15px}
+.sh-meta i{font-style:normal;color:var(--muted);margin-left:6px}
+.sh-meta span{font-weight:700}
+.sh-teams{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.sh-teams span{border:1.5px solid var(--c);color:var(--c);border-radius:999px;padding:3px 12px;font-weight:700;font-size:14px}
+.sh-teams b{background:var(--c);color:#fff;border-radius:50%;display:inline-block;width:20px;height:20px;line-height:20px;text-align:center;margin-left:6px;font-size:12px}
+.sh-table{width:100%;border-collapse:collapse;font-size:16px}
+.sh-table th{background:var(--teal);color:#fff;padding:8px;font-weight:700;border:1px solid var(--teal);white-space:nowrap}
+.sh-table td{border:1px solid #cfd8d6;padding:7px 9px;vertical-align:top;line-height:1.6}
+.sh-table tr:nth-child(even) td{background:#f6f9f8}
+.sh-table td.n{text-align:center;font-weight:800;width:40px;font-family:"Changa"}
+.sh-table td.a{font-weight:800;color:var(--teal)}
+.sh-table td.c{text-align:center;white-space:nowrap;color:var(--muted)}
+.sh-table td.tm{width:80px}
+.sh-table tr.cur td{background:#fff3cf!important}
+.sheet-ov{position:fixed;inset:0;background:rgba(13,43,46,.55);display:none;align-items:center;justify-content:center;z-index:65;padding:20px}
+.sheet-ov.show{display:flex}
+.ov-box{background:#fff;border-radius:18px;width:min(1000px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden}
+.ov-top{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid var(--line);font-size:18px;flex-wrap:wrap}
+.ov-body{overflow:auto;padding:18px}
+#printArea{display:none}
+@media print{
+  @page{size:A4;margin:12mm}
+  body.printing>*:not(#printArea){display:none!important}
+  body.printing{background:#fff!important;display:block}
+  body.printing #printArea{display:block}
+  .sh-table{font-size:12.5px}
+  .sh-table th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .sh-table tr{break-inside:avoid}
+  .sh-table thead{display:table-header-group}
+  .sh-teams span,.sh-teams b,.sh-table tr:nth-child(even) td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
 @media (max-width:760px){
   .board,.award{grid-template-columns:1fr 1fr!important}
   .qcard{padding:26px 18px}
@@ -161,6 +203,10 @@ canvas#confetti{position:fixed;inset:0;pointer-events:none;z-index:50}
   <button id="homeBtn">⌂ الرئيسية</button>
 </div>
 <div class="toast" id="toast"></div>
+<div class="sheet-ov" id="sheetOv"><div class="ov-box">
+  <div class="ov-top"><b>📄 كشف إجابات المقدّم</b><div><button class="btn sm" id="ovPrint">🖨️ طباعة أو حفظ PDF</button> <button class="btn ghost sm" id="ovClose">إغلاق ✕</button></div></div>
+  <div class="ov-body"></div></div></div>
+<div id="printArea"></div>
 <div class="modal" id="modal"><div class="box"><div id="modalMsg" style="font-size:19px;font-weight:700;margin-bottom:18px"></div>
   <div class="actions" style="margin-top:0"><button class="btn sm" id="mYes">نعم</button><button class="btn ghost sm" id="mNo">إلغاء</button></div></div></div>
 <canvas id="confetti"></canvas>
@@ -310,9 +356,11 @@ function setup(){go(()=>{
   const sb=$("#startBtn"); if(sb) sb.onclick=()=>{
     keepNames();
     let pool=setupState.stage==="all"?keys.flatMap(k=>stages[k].map(x=>({...x,stage:k}))):stages[setupState.stage].map(x=>({...x,stage:setupState.stage}));
-    if(setupState.order==="random") pool=shuffle(pool); if(setupState.count!=="all") pool=pool.slice(0,setupState.count);
+    const source=pool, count=setupState.count, random=setupState.order==="random";
+    const draw=()=>{let p=random?shuffle(source):source.slice(); return count!=="all"?p.slice(0,count):p};
     const teams=Array.from({length:setupState.teamCount},(_,i)=>setupState.teams[i].trim()||"الفريق "+ORD[i]);
-    startGame({size:setupState.size,random:setupState.order==="random",pool,teams,timer:setupState.timer,points:setupState.points,multiStage:keys.length>1&&setupState.stage==="all"});
+    presenterSheet({size:setupState.size,random,draw,pool:draw(),teams,timer:setupState.timer,points:setupState.points,
+      multiStage:keys.length>1&&setupState.stage==="all",stageLabel:setupState.stage==="all"?(keys.length>1?"كل المراحل":""):(STAGE_NM[setupState.stage]||"")});
   };};
   view.rerender=()=>{keepNames();render()};render();
 })}
@@ -326,6 +374,61 @@ let actx=null;
 function beep(freqs,dur=.12){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();let t=actx.currentTime;
   freqs.forEach(f=>{const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;o.type="triangle";g.gain.setValueAtTime(.18,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+dur);t+=dur*.9})}catch(e){}}
 
+/* ---------- presenter answer sheet ---------- */
+function todayStr(){const d=new Date();let h="",g="";
+  try{h=d.toLocaleDateString("ar-SA-u-ca-islamic-umalqura-nu-latn",{day:"numeric",month:"long",year:"numeric"})}catch(e){}
+  try{g=d.toLocaleDateString("ar-u-nu-latn",{day:"numeric",month:"long",year:"numeric"})}catch(e){}
+  return [h,g].filter(Boolean).join(" — ")}
+function sheetHTML(cfg){
+  const s=SUBJECTS.find(x=>x.id===sel.subject), g=GRADES.find(x=>x.id===sel.grade);
+  return `<div class="sheet">
+    <div class="sh-head">
+      ${LOGOS.moe&&!LOGOS.moe.startsWith("__")?`<img src="${LOGOS.moe}" alt="">`:"<span></span>"}
+      <div class="sh-t"><b>مسابقة «مناهج» — كشف إجابات المقدّم</b><span>مدرسة سعد بن أبي وقاص الابتدائية</span></div>
+      <img src="${LOGOS.assoc}" alt="">
+    </div>
+    <div class="sh-meta">
+      <span><i>الصف</i>${g.nm}</span><span><i>المادة</i>${s.nm}</span>${cfg.stageLabel?`<span><i>المرحلة</i>${cfg.stageLabel}</span>`:""}
+      <span><i>عدد الأسئلة</i>${cfg.pool.length}</span><span><i>الترتيب</i>${cfg.random?"عشوائي":"بترتيب البنك"}</span><span><i>التاريخ</i>${todayStr()}</span>
+    </div>
+    <div class="sh-teams">${cfg.teams.map((nm,i)=>`<span style="${tc(i)}"><b>${i+1}</b>${esc(nm)}</span>`).join("")}</div>
+    <table class="sh-table"><thead><tr><th>م</th><th>السؤال</th><th>الإجابة</th>${cfg.multiStage?"<th>المرحلة</th>":""}<th>رقمه في البنك</th><th>الفريق</th></tr></thead>
+    <tbody>${cfg.pool.map((q,i)=>`<tr><td class="n">${i+1}</td><td>${esc(EN(q.q))}</td><td class="a">${esc(EN(q.a))}</td>${cfg.multiStage?`<td class="c">${STAGE_NM[q.stage]||q.stage}</td>`:""}<td class="c">${q.num}</td><td class="tm"></td></tr>`).join("")}</tbody></table>
+  </div>`;
+}
+function printSheet(cfg){
+  const pa=$("#printArea"); pa.innerHTML=sheetHTML(cfg);
+  document.body.classList.add("printing");
+  const done=()=>{document.body.classList.remove("printing");window.removeEventListener("afterprint",done)};
+  window.addEventListener("afterprint",done);
+  try{window.print()}catch(e){done();toast("الطباعة غير متاحة هنا — افتح الموقع من رابطه")}
+  setTimeout(()=>{if(!matchMedia("print").matches)done()},1500);
+}
+function presenterSheet(cfg){go(()=>{
+  const s=SUBJECTS.find(x=>x.id===sel.subject), g=GRADES.find(x=>x.id===sel.grade);
+  const parts=[{t:"الصفوف",fn:home},{t:"الصف "+g.nm,fn:subjects},{t:s.nm,fn:setup},{t:"كشف الإجابات"}];
+  const render=()=>{
+    app.innerHTML=crumbs(parts)+`<div class="sheet-bar">
+      <div><h2 class="sec-title" style="margin:0">📄 كشف إجابات المقدّم</h2>
+      <p class="sec-sub" style="margin:4px 0 0">${cfg.random?"رُتّبت الأسئلة عشوائيًا لهذه المسابقة، وستظهر على الشاشة بالترتيب نفسه.":"الأسئلة بترتيب البنك، وستظهر على الشاشة بالترتيب نفسه."} اطبع الكشف أو احفظه PDF قبل البدء.</p></div>
+      <div class="actions" style="margin:0">
+        <button class="btn ghost" id="shPrint">🖨️ طباعة أو حفظ PDF</button>
+        ${cfg.random?`<button class="btn ghost" id="shShuffle">🔀 ترتيب عشوائي جديد</button>`:""}
+        <button class="btn gold" id="shStart">▶ ابدأ المسابقة</button>
+      </div></div>
+      <p class="hint" style="text-align:start;margin:-4px 0 14px">لحفظه PDF: اضغط «طباعة أو حفظ PDF» ثم اختر «حفظ بتنسيق PDF» من قائمة الطابعة.</p>
+      <div class="sheet-wrap">${sheetHTML(cfg)}</div>`;
+    bindCrumbs(parts);
+    $("#shPrint").onclick=()=>printSheet(cfg);
+    $("#shStart").onclick=()=>startGame(cfg);
+    if($("#shShuffle")) $("#shShuffle").onclick=()=>{cfg.pool=cfg.draw();render();toast("رُتّبت الأسئلة من جديد — اطبع الكشف الجديد")};
+  };
+  render();
+})}
+function sheetOverlay(){
+  const ov=$("#sheetOv"); ov.querySelector(".ov-body").innerHTML=sheetHTML(G); ov.classList.add("show");
+  const cur=ov.querySelectorAll(".sh-table tbody tr")[G.i]; if(cur){cur.classList.add("cur");setTimeout(()=>cur.scrollIntoView({block:"center"}),50)}
+}
 function startGame(cfg){G={...cfg,i:0,score:cfg.teams.map(()=>0),revealed:false,awarded:false,history:[],drawn:{}};go(renderQ)}
 function renderQ(){
   stopTimer();
@@ -352,6 +455,7 @@ function renderQ(){
       <button class="btn ghost sm" data-w="-1" ${G.awarded?"disabled":""}>✗ لم يُجب أحد</button>
       ${G.history.length?`<button class="btn ghost sm" id="undoBtn">↶ تراجع</button>`:""}
       <button class="btn ${G.awarded?"":"ghost"} sm" id="skipBtn">${G.awarded?"السؤال التالي ←":"تخطٍّ ←"}</button>
+      <button class="btn ghost sm" id="sheetBtn">📄 كشف الإجابات</button>
       <button class="btn ghost sm" id="endBtn">إنهاء المسابقة</button>
     </div>
     <div class="hint">اختصارات: مسافة = إظهار الإجابة · ${G.teams.map((nm,i)=>`${i+1} = ${esc(nm)}`).join(" · ")} · 0 = لم يُجب أحد · ← = التالي</div>
@@ -359,6 +463,7 @@ function renderQ(){
   $("#revealBtn")&&($("#revealBtn").onclick=reveal);
   app.querySelectorAll("[data-w]").forEach(b=>b.onclick=()=>award(+b.dataset.w));
   app.querySelectorAll("[data-adj]").forEach(b=>b.onclick=()=>{const [t,d]=b.dataset.adj.split(",").map(Number);G.score[t]=Math.max(0,G.score[t]+d);renderQ()});
+  $("#sheetBtn").onclick=sheetOverlay;
   $("#skipBtn").onclick=next; $("#endBtn").onclick=async()=>{if(await confirmBox("إنهاء المسابقة وعرض النتيجة؟"))finish()};
   $("#undoBtn")&&($("#undoBtn").onclick=undo);
   app.querySelectorAll("[data-sz]").forEach(b=>b.onclick=()=>{G.size=setupState.size=b.dataset.sz;const c=$(".qcard");c.classList.remove("sz-s","sz-m","sz-l");c.classList.add("sz-"+G.size);
@@ -403,7 +508,8 @@ function finish(){stopTimer();
     <h2>${max===0?"لم يحصل أي فريق على نقاط":winners.length>1?"تعادل في الصدارة: "+winners.map(esc).join(" و"):"الفائز: "+esc(winners[0])}</h2>
     <p class="sec-sub">${G.history.length} سؤالًا أُجيب عنها من ${G.pool.length}</p>
     <div class="fs">${order.map((o,k)=>`<div class="${o.s===max&&max>0?"win":""}" style="${tc(o.i)}"><i>${medal(ranks[k])}</i>${esc(o.nm)}<b>${o.s}</b></div>`).join("")}</div>
-    <div class="actions"><button class="btn gold" id="again">مسابقة جديدة في المادة نفسها</button><button class="btn ghost" id="toHome">العودة للصفوف</button></div></div>`;
+    <div class="actions"><button class="btn gold" id="again">مسابقة جديدة في المادة نفسها</button><button class="btn ghost" id="finSheet">📄 كشف الإجابات</button><button class="btn ghost" id="toHome">العودة للصفوف</button></div></div>`;
+  const fg=G; $("#finSheet").onclick=()=>printSheet(fg);
   $("#again").onclick=setup; $("#toHome").onclick=home;
   if(max>0){confetti();beep([523,659,784,1046],.18)}
 }
@@ -561,12 +667,14 @@ function parseQA(lines){
 
 /* ---------- misc ---------- */
 document.addEventListener("keydown",e=>{
-  if(!G||!$("#award")||$(".qcard.drawing")||/INPUT|TEXTAREA/.test(e.target.tagName))return;
+  if(!G||!$("#award")||$(".qcard.drawing")||$("#sheetOv.show")||/INPUT|TEXTAREA/.test(e.target.tagName))return;
   const k=e.key;
   if(k===" "){e.preventDefault();G.revealed?(G.awarded&&next()):reveal()}
   else if(/^[0-9٠-٩]$/.test(k)){const n=+EN(k);award(n===0?-1:n-1)}
   else if(k==="ArrowLeft")next();
 });
+$("#ovClose").onclick=()=>$("#sheetOv").classList.remove("show");
+$("#ovPrint").onclick=()=>{if(G)printSheet(G)};
 $("#homeBtn").onclick=async()=>{if($("#award")&&!(await confirmBox("الخروج من المسابقة الحالية؟")))return;G=null;home()};
 $("#fsBtn").onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>toast("ملء الشاشة غير متاح هنا"))}catch(e){toast("ملء الشاشة غير متاح هنا")}};
 
