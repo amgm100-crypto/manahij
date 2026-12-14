@@ -203,6 +203,9 @@ canvas#confetti{position:fixed;inset:0;pointer-events:none;z-index:50}
   <button id="homeBtn">⌂ الرئيسية</button>
 </div>
 <div class="toast" id="toast"></div>
+<div class="modal" id="pinModal"><div class="box" style="min-width:300px"><div class="pt" style="font-size:20px;font-weight:800;margin-bottom:6px;font-family:Changa"></div>
+  <p class="sec-sub" style="font-size:14px;margin:0 0 14px">🔒 إدارة الأسئلة وكشف الإجابات للمعلمين فقط</p><div class="pf"></div><div class="perr"></div>
+  <div class="actions" style="margin-top:6px"><button class="btn sm" id="pinOk">دخول</button><button class="btn ghost sm" id="pinNo">إلغاء</button></div></div></div>
 <div class="sheet-ov" id="sheetOv"><div class="ov-box">
   <div class="ov-top"><b>📄 كشف إجابات المقدّم</b><div><button class="btn sm" id="ovPrint">🖨️ طباعة أو حفظ PDF</button> <button class="btn ghost sm" id="ovClose">إغلاق ✕</button></div></div>
   <div class="ov-body"></div></div></div>
@@ -237,7 +240,7 @@ try{custom=JSON.parse(localStorage.getItem(LS_KEY)||"{}")}catch(e){custom={}}
 try{over=JSON.parse(localStorage.getItem(LS_OVER)||"{}")}catch(e){over={}}
 function saveLocal(){try{localStorage.setItem(LS_KEY,JSON.stringify(custom));localStorage.setItem(LS_OVER,JSON.stringify(over))}catch(e){}}
 /* Supabase (للنسخة المستقلة على Render) — اتركها فارغة للحفظ المحلي */
-const SB={url:"__SB_URL__",key:"__SB_KEY__"};
+const SB={url:"https://epojbfudszfwihotbfty.supabase.co",key:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVwb2piZnVkc3pmd2lob3RiZnR5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI1NzE3MjIsImV4cCI6MjEwODE0NzcyMn0.iC9JFyABYfQpClktxMTDUN9Oa6LD3RchxN_POwwojwk"};
 const SB_ON=/^https:\/\//.test(SB.url)&&SB.key.length>20;
 let sbLast=0;
 function sbHeaders(){return {apikey:SB.key,Authorization:"Bearer "+SB.key,"Content-Type":"application/json"}}
@@ -265,11 +268,39 @@ if(SB_ON){storeMode="db";sbLoad();setInterval(()=>{if(!document.hidden&&!$("#awa
 })();
 async function saveBank(key){
   saveLocal();
-  if(SB_ON){try{const r=await fetch(SB.url+"/rest/v1/manahij_banks",{method:"POST",headers:{...sbHeaders(),Prefer:"resolution=merge-duplicates,return=minimal"},
-      body:JSON.stringify([{key,items:custom[key]||[],over:over[key]||{},updated_at:new Date().toISOString()}])});if(!r.ok)throw new Error(r.status)}
-    catch(e){console.warn(e);toast("تعذّر الحفظ في قاعدة البيانات، حُفظ على هذا الجهاز فقط")}return}
+  if(SB_ON){try{const r=await sbRpc("manahij_save",{p_pin:getPin(),p_key:key,p_items:custom[key]||[],p_over:over[key]||{}});
+      if(!r.ok){const tx=await r.text();if(/invalid_pin/.test(tx)){setPin("");toast("الرمز السري تغيّر — أدخل الرمز الجديد");sbLoad();return}throw new Error(r.status+" "+tx)}}
+    catch(e){console.warn(e);toast("تعذّر الحفظ في قاعدة البيانات — تأكد من الاتصال وأعد المحاولة")}return}
   if(db){try{await db.collection("banks").doc(key).set({items:custom[key]||[],over:over[key]||{}})}catch(e){toast("تعذّر الحفظ في قاعدة البيانات، حُفظ على هذا الجهاز فقط")}}
 }
+
+/* ---------- teacher PIN (Supabase only) ---------- */
+function sbRpc(fn,body){return fetch(SB.url+"/rest/v1/rpc/"+fn,{method:"POST",headers:sbHeaders(),body:JSON.stringify(body)})}
+function getPin(){try{return sessionStorage.getItem("manahij-pin")||""}catch(e){return window._pin||""}}
+function setPin(v){window._pin=v;try{v?sessionStorage.setItem("manahij-pin",v):sessionStorage.removeItem("manahij-pin")}catch(e){}}
+function pinDialog(title,fields){return new Promise(res=>{
+  const m=$("#pinModal");m.querySelector(".pt").textContent=title;
+  const box=m.querySelector(".pf");box.innerHTML=fields.map((f,i)=>`<input class="t" type="password" inputmode="numeric" autocomplete="off" data-pf="${i}" placeholder="${f}" style="text-align:center;letter-spacing:4px;margin-bottom:10px">`).join("");
+  m.querySelector(".perr").textContent="";m.classList.add("show");const ins=[...box.querySelectorAll("input")];setTimeout(()=>ins[0].focus(),50);
+  const close=v=>{m.classList.remove("show");res(v)};
+  m.querySelector("#pinOk").onclick=()=>close(ins.map(i=>i.value.trim()));
+  m.querySelector("#pinNo").onclick=()=>close(null);
+  ins.forEach(i=>i.onkeydown=e=>{if(e.key==="Enter")m.querySelector("#pinOk").click()});
+})}
+async function requirePin(){
+  if(!SB_ON||getPin())return true;
+  for(;;){const v=await pinDialog("أدخل الرمز السري للمعلمين",["الرمز السري"]);if(!v)return false;
+    try{const r=await sbRpc("manahij_check_pin",{p_pin:v[0]});const ok=r.ok&&(await r.json())===true;
+      if(ok){setPin(v[0]);return true}$("#pinModal .perr").textContent="";toast("الرمز غير صحيح")}catch(e){toast("تعذّر التحقق — تأكد من الاتصال");return false}}
+}
+async function changePin(){
+  const v=await pinDialog("تغيير الرمز السري",["الرمز الحالي","الرمز الجديد (4 أرقام أو أكثر)","تأكيد الرمز الجديد"]);if(!v)return;
+  if(v[1].length<4){toast("الرمز الجديد يجب أن يكون 4 أرقام أو أكثر");return}
+  if(v[1]!==v[2]){toast("الرمز الجديد وتأكيده غير متطابقين");return}
+  try{const r=await sbRpc("manahij_set_pin",{p_old:v[0],p_new:v[1]});const ok=r.ok&&(await r.json())===true;
+    if(ok){setPin(v[1]);toast("تم تغيير الرمز السري ✓")}else toast("الرمز الحالي غير صحيح")}catch(e){toast("تعذّر تغيير الرمز")}
+}
+async function gated(fn){if(await requirePin())fn()}
 
 function bankKey(g,s){return "g"+g+"-"+s}
 function getStages(g,s){
@@ -351,7 +382,7 @@ function setup(){go(()=>{
     <div class="actions"><button class="btn gold" id="startBtn">▶ ابدأ المسابقة</button></div>
   </div>`}`;
   bindCrumbs(parts);
-  const a=$("#adminBtn"),a2=$("#adminBtn2"); a.onclick=admin; if(a2)a2.onclick=admin;
+  const a=$("#adminBtn"),a2=$("#adminBtn2"); a.onclick=()=>gated(admin); if(a2)a2.onclick=()=>gated(admin);
   app.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{keepNames();const v=c.dataset.v; setupState[c.dataset.grp]=isNaN(+v)?v:+v; render()});
   const sb=$("#startBtn"); if(sb) sb.onclick=()=>{
     keepNames();
@@ -359,8 +390,9 @@ function setup(){go(()=>{
     const source=pool, count=setupState.count, random=setupState.order==="random";
     const draw=()=>{let p=random?shuffle(source):source.slice(); return count!=="all"?p.slice(0,count):p};
     const teams=Array.from({length:setupState.teamCount},(_,i)=>setupState.teams[i].trim()||"الفريق "+ORD[i]);
-    presenterSheet({size:setupState.size,random,draw,pool:draw(),teams,timer:setupState.timer,points:setupState.points,
-      multiStage:keys.length>1&&setupState.stage==="all",stageLabel:setupState.stage==="all"?(keys.length>1?"كل المراحل":""):(STAGE_NM[setupState.stage]||"")});
+    const cfgS={size:setupState.size,random,draw,pool:draw(),teams,timer:setupState.timer,points:setupState.points,
+      multiStage:keys.length>1&&setupState.stage==="all",stageLabel:setupState.stage==="all"?(keys.length>1?"كل المراحل":""):(STAGE_NM[setupState.stage]||"")};
+    gated(()=>presenterSheet(cfgS));
   };};
   view.rerender=()=>{keepNames();render()};render();
 })}
@@ -562,8 +594,9 @@ function admin(){go(()=>{
         ${delN?`<div class="note" style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:10px">حذفت ${delN} سؤالًا من الأسئلة الأصلية.<button class="btn ghost sm" id="restoreDel">استعادة المحذوفة</button></div>`:""}
         <div class="qlist" id="qlist">${rows.join("")||'<p class="sec-sub">لا توجد أسئلة مطابقة.</p>'}</div>`})():""}
   </div>
-  <div class="actions"><button class="btn gold" id="toSetup">الذهاب إلى المسابقة ←</button></div>`;
+  <div class="actions"><button class="btn gold" id="toSetup">الذهاب إلى المسابقة ←</button>${SB_ON?`<button class="btn ghost" id="chPin">🔑 تغيير الرمز السري</button><button class="btn ghost" id="lockBtn">🔒 خروج المعلم</button>`:""}</div>`;
   bindCrumbs(parts); $("#toSetup").onclick=setup;
+  if($("#chPin")){$("#chPin").onclick=changePin;$("#lockBtn").onclick=()=>{setPin("");toast("تم القفل");setup()}}
   app.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
   app.querySelectorAll("[data-st]").forEach(b=>b.onclick=()=>{addStage=b.dataset.st;const q=$("#nq")?.value,a=$("#na")?.value,bk=$("#bulk")?.value;render();if($("#nq")){$("#nq").value=q||"";$("#na").value=a||""}if($("#bulk"))$("#bulk").value=bk||""});
   if($("#addOne")) $("#addOne").onclick=async()=>{const q=$("#nq").value.trim(),a=$("#na").value.trim();if(!q||!a){toast("اكتب السؤال والإجابة");return}
