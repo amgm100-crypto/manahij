@@ -225,6 +225,18 @@ const $ = s=>document.querySelector(s);
 const app = $("#app");
 const AR = n=>String(n);
 const EN = s=>String(s).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d));
+/* الرياضيات: أرقام عربية ورموز كما في كتب الرياضيات للمرحلة الابتدائية */
+const ARM = s=>String(s)
+  .replace(/[۰-۹]/g,d=>"٠١٢٣٤٥٦٧٨٩"["۰۱۲۳۴۵۶۷۸۹".indexOf(d)])
+  .replace(/(\d)\s*[xX*]\s*(?=\d)/g,"$1 × ")
+  .replace(/(\d)\.(?=\d)/g,"$1٫")
+  .replace(/\d/g,d=>"٠١٢٣٤٥٦٧٨٩"[d])
+  .replace(/([٠-٩])\s*[xX*]\s*(?=[٠-٩])/g,"$1 × ")
+  .replace(/\*/g,"×").replace(/%/g,"٪").replace(/\?/g,"؟").replace(/;/g,"؛")
+  .replace(/([٠-٩]),(?=[٠-٩]{3})/g,"$1٬").replace(/,/g,"،");
+const isMath = ()=>sel&&sel.subject==="math";
+const QT = s=>isMath()?ARM(s):EN(s);   // عرض نص السؤال أو الإجابة
+const SV = s=>isMath()?ARM(s):EN(s);   // حفظ نص السؤال أو الإجابة
 const esc = s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),2200)}
 function confirmBox(msg){return new Promise(r=>{$("#modalMsg").textContent=msg;$("#modal").classList.add("show");
@@ -425,7 +437,7 @@ function sheetHTML(cfg){
     </div>
     <div class="sh-teams">${cfg.teams.map((nm,i)=>`<span style="${tc(i)}"><b>${i+1}</b>${esc(nm)}</span>`).join("")}</div>
     <table class="sh-table"><thead><tr><th>م</th><th>السؤال</th><th>الإجابة</th>${cfg.multiStage?"<th>المرحلة</th>":""}<th>رقمه في البنك</th><th>الفريق</th></tr></thead>
-    <tbody>${cfg.pool.map((q,i)=>`<tr><td class="n">${i+1}</td><td>${esc(EN(q.q))}</td><td class="a">${esc(EN(q.a))}</td>${cfg.multiStage?`<td class="c">${STAGE_NM[q.stage]||q.stage}</td>`:""}<td class="c">${q.num}</td><td class="tm"></td></tr>`).join("")}</tbody></table>
+    <tbody>${cfg.pool.map((q,i)=>`<tr><td class="n">${i+1}</td><td>${esc(QT(q.q))}</td><td class="a">${esc(QT(q.a))}</td>${cfg.multiStage?`<td class="c">${STAGE_NM[q.stage]||q.stage}</td>`:""}<td class="c">${q.num}</td><td class="tm"></td></tr>`).join("")}</tbody></table>
   </div>`;
 }
 function printSheet(cfg){
@@ -464,7 +476,7 @@ function sheetOverlay(){
 function startGame(cfg){G={...cfg,i:0,score:cfg.teams.map(()=>0),revealed:false,awarded:false,history:[],drawn:{}};go(renderQ)}
 function renderQ(){
   stopTimer();
-  const q0=G.pool[G.i], q={...q0,q:EN(q0.q),a:EN(q0.a)}, s=SUBJECTS.find(x=>x.id===sel.subject), g=GRADES.find(x=>x.id===sel.grade);
+  const q0=G.pool[G.i], q={...q0,q:QT(q0.q),a:QT(q0.a)}, s=SUBJECTS.find(x=>x.id===sel.subject), g=GRADES.find(x=>x.id===sel.grade);
   const N=G.teams.length, max=Math.max(...G.score), leaders=G.score.filter(x=>x===max).length;
   const cols=N<=3?N:(N===4?4:N);
   app.innerHTML=`
@@ -581,12 +593,12 @@ function admin(){go(()=>{
         const items=stages[k].filter(x=>!sq||norm(x.q+" "+x.a).includes(sq));
         if(!items.length)return [];
         return [`<h3 style="margin:12px 0 4px">${STAGE_NM[k]||"المرحلة "+k} (${items.length})</h3>`,...items.map(x=>editId===x.id?`
-          <div class="qi edit"><div class="x"><label class="f">السؤال ${x.num}</label><textarea class="t" id="eq" rows="2">${esc(x.q)}</textarea>
-            <label class="f" style="margin-top:8px">الإجابة</label><input class="t" id="ea" value="${esc(x.a)}">
+          <div class="qi edit"><div class="x"><label class="f">السؤال ${x.num}</label><textarea class="t" id="eq" rows="2">${esc(QT(x.q))}</textarea>
+            <label class="f" style="margin-top:8px">الإجابة</label><input class="t" id="ea" value="${esc(QT(x.a))}">
             ${x.src==="c"?`<label class="f" style="margin-top:8px">المرحلة</label><select class="t" id="es">${["1","2","3"].map(s=>`<option value="${s}" ${s===k?"selected":""}>${STAGE_NM[s]}</option>`).join("")}</select>`:""}
             <div class="actions" style="justify-content:flex-start;margin-top:12px"><button class="btn sm" data-save="${x.id}">حفظ التعديل</button><button class="btn ghost sm" data-cancel>إلغاء</button>
             ${x.edited?`<button class="btn ghost sm" data-revert="${x.id}">إرجاع النص الأصلي</button>`:""}</div></div></div>`:`
-          <div class="qi"><div class="x"><b>${x.num}. ${esc(EN(x.q))}</b><span>${esc(EN(x.a))}</span></div>
+          <div class="qi"><div class="x"><b>${x.num}. ${esc(QT(x.q))}</b><span>${esc(QT(x.a))}</span></div>
             ${x.edited?`<span class="pill">معدّل</span>`:x.src==="c"?`<span class="pill">مضاف</span>`:""}
             <button class="ed" data-edit="${x.id}">تعديل</button><button data-del="${x.id}">حذف</button></div>`)]});
       return `<div class="row" style="align-items:flex-end;gap:12px"><div style="flex:2"><label class="f">بحث في الأسئلة</label><input class="t" id="srch" placeholder="اكتب كلمة من السؤال أو الإجابة" value="${esc(search)}"></div>
@@ -600,9 +612,9 @@ function admin(){go(()=>{
   app.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
   app.querySelectorAll("[data-st]").forEach(b=>b.onclick=()=>{addStage=b.dataset.st;const q=$("#nq")?.value,a=$("#na")?.value,bk=$("#bulk")?.value;render();if($("#nq")){$("#nq").value=q||"";$("#na").value=a||""}if($("#bulk"))$("#bulk").value=bk||""});
   if($("#addOne")) $("#addOne").onclick=async()=>{const q=$("#nq").value.trim(),a=$("#na").value.trim();if(!q||!a){toast("اكتب السؤال والإجابة");return}
-    (custom[key]=custom[key]||[]).push({q:EN(q),a:EN(a),stage:addStage});await saveBank(key);toast("تمت إضافة السؤال ✓");render();$("#nq").focus()};
+    (custom[key]=custom[key]||[]).push({q:SV(q),a:SV(a),stage:addStage});await saveBank(key);toast("تمت إضافة السؤال ✓");render();$("#nq").focus()};
   if($("#addBulk")) $("#addBulk").onclick=async()=>{const lines=$("#bulk").value.split("\n").map(l=>l.trim()).filter(Boolean);let n=0,bad=0;
-    custom[key]=custom[key]||[];lines.forEach(l=>{const p=l.split("|");if(p.length<2||!p[0].trim()||!p.slice(1).join("|").trim()){bad++;return}custom[key].push({q:EN(p[0].trim()),a:EN(p.slice(1).join("|").trim()),stage:addStage});n++});
+    custom[key]=custom[key]||[];lines.forEach(l=>{const p=l.split("|");if(p.length<2||!p[0].trim()||!p.slice(1).join("|").trim()){bad++;return}custom[key].push({q:SV(p[0].trim()),a:SV(p.slice(1).join("|").trim()),stage:addStage});n++});
     if(n)await saveBank(key);toast(`أُضيف ${AR(n)} سؤالًا${bad?` · ${AR(bad)} سطر بلا علامة |`:""}`);if(n){tab="list";render()}};
   if($("#drop")){const fi=$("#fileIn"),dr=$("#drop");dr.onclick=()=>fi.click();
     dr.ondragover=e=>{e.preventDefault();dr.classList.add("over")};dr.ondragleave=()=>dr.classList.remove("over");
@@ -615,11 +627,11 @@ function admin(){go(()=>{
     out.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin:18px 0 8px;flex-wrap:wrap;gap:8px"><b>وُجد ${items.length} سؤالًا — راجعها وعدّل ما يلزم قبل الإضافة إلى ${STAGE_NM[addStage]}</b>
       <label style="font-weight:700"><input type="checkbox" id="impAll" checked> تحديد الكل</label></div>
       <div class="qlist">${items.map((x,i)=>`<div class="qi imp"><input type="checkbox" class="impC" data-i="${i}" checked style="width:20px;height:20px;margin-top:10px">
-        <div class="x"><input class="t impQ" value="${esc(x.q)}"><input class="t impA" value="${esc(x.a)}" style="margin-top:6px;color:var(--teal2)"></div></div>`).join("")}</div>
+        <div class="x"><input class="t impQ" value="${esc(QT(x.q))}"><input class="t impA" value="${esc(QT(x.a))}" style="margin-top:6px;color:var(--teal2)"></div></div>`).join("")}</div>
       <div class="actions"><button class="btn" id="impGo">إضافة الأسئلة المحددة</button></div>`;
     $("#impAll").onchange=e=>app.querySelectorAll(".impC").forEach(c=>c.checked=e.target.checked);
     $("#impGo").onclick=async()=>{let n=0;custom[key]=custom[key]||[];
-      app.querySelectorAll(".qi.imp").forEach(r=>{if(!r.querySelector(".impC").checked)return;const q=r.querySelector(".impQ").value.trim(),a=r.querySelector(".impA").value.trim();if(q&&a){custom[key].push({q:EN(q),a:EN(a),stage:addStage});n++}});
+      app.querySelectorAll(".qi.imp").forEach(r=>{if(!r.querySelector(".impC").checked)return;const q=r.querySelector(".impQ").value.trim(),a=r.querySelector(".impA").value.trim();if(q&&a){custom[key].push({q:SV(q),a:SV(a),stage:addStage});n++}});
       if(!n){toast("لم تحدد أي سؤال");return}await saveBank(key);toast(`أُضيف ${n} سؤالًا ✓`);tab="list";render()};
   }
   const keepScroll=fn=>async(...a)=>{const l=$("#qlist"),y=l?l.scrollTop:0;await fn(...a);const l2=$("#qlist");if(l2)l2.scrollTop=y};
@@ -627,7 +639,7 @@ function admin(){go(()=>{
   app.querySelectorAll("[data-ls]").forEach(b=>b.onclick=()=>{listStage=b.dataset.ls;render()});
   app.querySelectorAll("[data-edit]").forEach(b=>b.onclick=keepScroll(()=>{editId=b.dataset.edit;render();$("#eq")&&$("#eq").focus()}));
   app.querySelectorAll("[data-cancel]").forEach(b=>b.onclick=keepScroll(()=>{editId=null;render()}));
-  app.querySelectorAll("[data-save]").forEach(b=>b.onclick=keepScroll(async()=>{const id=b.dataset.save,q=EN($("#eq").value.trim()),a=EN($("#ea").value.trim());
+  app.querySelectorAll("[data-save]").forEach(b=>b.onclick=keepScroll(async()=>{const id=b.dataset.save,q=SV($("#eq").value.trim()),a=SV($("#ea").value.trim());
     if(!q||!a){toast("السؤال والإجابة مطلوبان");return}
     if(id.startsWith("c:")){const it=custom[key][+id.slice(2)];it.q=q;it.a=a;if($("#es"))it.stage=$("#es").value}
     else{(over[key]=over[key]||{})[id]={q,a}}
