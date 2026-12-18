@@ -151,6 +151,10 @@ canvas#confetti{position:fixed;inset:0;pointer-events:none;z-index:50}
 .modal{position:fixed;inset:0;background:rgba(13,43,46,.5);display:none;align-items:center;justify-content:center;z-index:70}
 .modal.show{display:flex}
 .modal .box{background:#fff;border-radius:18px;padding:26px;max-width:420px;text-align:center}
+.syncbar{background:#fff3cd;border-bottom:2px solid #e0b44a;color:#5c4407;padding:10px 20px;text-align:center;font-weight:700;font-size:16px;line-height:1.7}
+.syncbar.bad{background:#fbe4e4;border-color:#d98c8c;color:#7a1f1f}
+.syncbar.hide{display:none}
+.syncbar button{margin-inline-start:10px;border:none;border-radius:10px;padding:6px 14px;font-weight:800;background:var(--teal);color:#fff}
 /* presenter sheet */
 .sheet-bar{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:14px}
 .sheet-wrap{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;overflow-x:auto}
@@ -206,6 +210,7 @@ canvas#confetti{position:fixed;inset:0;pointer-events:none;z-index:50}
   <div class="t"><h1>مسابقة «مناهج»</h1><small>مدرسة سعد بن أبي وقاص الابتدائية</small></div>
   <div class="partner" id="partner"><span>بالشراكة مع</span><img id="logoAssoc" alt="جمعية التنمية الأهلية بعنيزة"></div>
 </header>
+<div id="syncBar" class="syncbar hide"></div>
 <main id="app"></main>
 <div class="tools">
   <button id="fsBtn">⛶ ملء الشاشة</button>
@@ -265,14 +270,52 @@ const SB={url:"https://epojbfudszfwihotbfty.supabase.co",key:"eyJhbGciOiJIUzI1Ni
 const SB_ON=/^https:\/\//.test(SB.url)&&SB.key.length>20;
 let sbLast=0;
 function sbHeaders(){return {apikey:SB.key,Authorization:"Bearer "+SB.key,"Content-Type":"application/json"}}
+/* ما حُفظ على هذا الجهاز ولم يصل إلى قاعدة البيانات المشتركة */
+const LS_PEND="manahij-pending-v1", LS_PINIT="manahij-pending-init";
+let pend={}, sbOK=null, srvRows={};
+try{pend=JSON.parse(localStorage.getItem(LS_PEND)||"{}")}catch(e){pend={}}
+let pendInit=false; try{pendInit=!!localStorage.getItem(LS_PINIT)}catch(e){}
+const bootLocal={custom:JSON.parse(JSON.stringify(custom)),over:JSON.parse(JSON.stringify(over))};
+function savePend(){try{localStorage.setItem(LS_PEND,JSON.stringify(pend))}catch(e){}}
+function markPend(key){pend[key]={items:custom[key]||[],over:over[key]||{}};savePend()}
+function pendCount(){return Object.values(pend).reduce((n,p)=>n+(p.items||[]).length+Object.keys(p.over||{}).length,0)}
 async function sbLoad(){
   if(!SB_ON)return; sbLast=Date.now();
   try{const r=await fetch(SB.url+"/rest/v1/manahij_banks?select=key,items,over",{headers:sbHeaders()});
     if(!r.ok)throw new Error(r.status);
-    const rows=await r.json(), next={}, nextO={};
-    rows.forEach(x=>{next[x.key]=x.items||[];nextO[x.key]=x.over||{}});
-    custom=next; over=nextO; saveLocal(); if(view.rerender) view.rerender();
-  }catch(e){console.warn(e);toast("تعذّر الاتصال بقاعدة البيانات، يُعرض المحفوظ على هذا الجهاز")}
+    const rows=await r.json(), next={}, nextO={}; srvRows={};
+    rows.forEach(x=>{next[x.key]=x.items||[];nextO[x.key]=x.over||{};srvRows[x.key]=x});
+    if(!pendInit){ // أول تشغيل لهذه النسخة: ما على الجهاز وغير موجود في القاعدة يُعدّ غير مرفوع
+      const keys=new Set([...Object.keys(bootLocal.custom),...Object.keys(bootLocal.over)]);
+      keys.forEach(k=>{const li=bootLocal.custom[k]||[],lo=bootLocal.over[k]||{};
+        if((li.length||Object.keys(lo).length)&&!srvRows[k]) pend[k]={items:li,over:lo}});
+      pendInit=true;try{localStorage.setItem(LS_PINIT,"1")}catch(e){} savePend();
+    }
+    for(const k in pend){next[k]=pend[k].items||[];nextO[k]=pend[k].over||{}}
+    custom=next; over=nextO; sbOK=true; saveLocal(); syncBar(); if(view.rerender) view.rerender();
+  }catch(e){console.warn(e);sbOK=false;syncBar()}
+}
+function syncBar(){
+  const el=$("#syncBar"); if(!el)return; const n=pendCount();
+  if(sbOK===false){el.className="syncbar bad";el.innerHTML=`⚠️ هذا الجهاز لا يستطيع الاتصال بقاعدة بيانات المسابقة (قد تكون الشبكة تحجبها). ما تضيفه هنا يُحفظ على هذا الجهاز فقط ولا يراه غيرك.${n?` <b>(${n} غير مرفوع)</b>`:""} <button id="sbRetry">إعادة المحاولة</button>`;
+    $("#sbRetry").onclick=()=>sbLoad();return}
+  if(n){el.className="syncbar";el.innerHTML=`⚠️ على هذا الجهاز <b>${n}</b> من الأسئلة أو التعديلات لم تُرفع للموقع، ولا يراها غيرك. <button id="sbUp">⬆️ رفعها للجميع الآن</button>`;
+    $("#sbUp").onclick=uploadPending;return}
+  el.className="syncbar hide";el.innerHTML="";
+}
+async function uploadPending(){
+  if(!await requirePin())return;
+  let ok=0,fail=0;
+  for(const k of Object.keys(pend)){
+    const S=srvRows[k]||{items:[],over:{}}, L=pend[k];
+    const items=[...(S.items||[])]; (L.items||[]).forEach(it=>{if(!items.some(s=>s.q===it.q&&s.stage===it.stage))items.push(it)});
+    const ov={...(S.over||{}),...(L.over||{})};
+    try{const r=await sbRpc("manahij_save",{p_pin:getPin(),p_key:k,p_items:items,p_over:ov});
+      if(!r.ok){const tx=await r.text();if(/invalid_pin/.test(tx)){setPin("");toast("الرمز السري تغيّر — أدخل الرمز الجديد");return}throw new Error(tx)}
+      delete pend[k];ok++}catch(e){console.warn(e);fail++}
+  }
+  savePend(); await sbLoad();
+  toast(fail?`تعذّر رفع بعض الأسئلة — تأكد من الاتصال وأعد المحاولة`:`✓ رُفعت الأسئلة، وصارت تظهر على كل الأجهزة`);
 }
 if(SB_ON){storeMode="db";sbLoad();setInterval(()=>{if(!document.hidden&&!$("#award"))sbLoad()},30000)}
 (async()=>{
@@ -289,9 +332,12 @@ if(SB_ON){storeMode="db";sbLoad();setInterval(()=>{if(!document.hidden&&!$("#awa
 })();
 async function saveBank(key){
   saveLocal();
-  if(SB_ON){try{const r=await sbRpc("manahij_save",{p_pin:getPin(),p_key:key,p_items:custom[key]||[],p_over:over[key]||{}});
-      if(!r.ok){const tx=await r.text();if(/invalid_pin/.test(tx)){setPin("");toast("الرمز السري تغيّر — أدخل الرمز الجديد");sbLoad();return}throw new Error(r.status+" "+tx)}}
-    catch(e){console.warn(e);toast("تعذّر الحفظ في قاعدة البيانات — تأكد من الاتصال وأعد المحاولة")}return}
+  if(SB_ON){markPend(key);
+    try{const r=await sbRpc("manahij_save",{p_pin:getPin(),p_key:key,p_items:custom[key]||[],p_over:over[key]||{}});
+      if(!r.ok){const tx=await r.text();if(/invalid_pin/.test(tx)){setPin("");toast("الرمز السري تغيّر — أدخل الرمز الجديد");syncBar();return}throw new Error(r.status+" "+tx)}
+      delete pend[key];savePend();sbOK=true;srvRows[key]={key,items:custom[key]||[],over:over[key]||{}}}
+    catch(e){console.warn(e);sbOK=false;toast("⚠️ لم يُحفظ في قاعدة البيانات — حُفظ على هذا الجهاز فقط")}
+    syncBar();return}
   if(db){try{await db.collection("banks").doc(key).set({items:custom[key]||[],over:over[key]||{}})}catch(e){toast("تعذّر الحفظ في قاعدة البيانات، حُفظ على هذا الجهاز فقط")}}
 }
 
